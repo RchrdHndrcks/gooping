@@ -1,3 +1,6 @@
+// Package githubapi provides a client for the GitHub REST API, supporting PR
+// management, CI status checks, comments, and issue listing with rate-limit
+// awareness.
 package githubapi
 
 import (
@@ -11,6 +14,8 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Client wraps the GitHub REST API with authentication, rate-limit tracking,
+// and common operations.
 type Client struct {
 	token      string
 	repoOwner  string
@@ -21,6 +26,7 @@ type Client struct {
 	resetAt    time.Time
 }
 
+// PullRequest represents a GitHub pull request as returned by the API.
 type PullRequest struct {
 	Number      int        `json:"number"`
 	Title       string     `json:"title"`
@@ -36,16 +42,19 @@ type PullRequest struct {
 	ClosedAt    *time.Time `json:"closed_at,omitempty"`
 }
 
+// BaseRef represents the base branch reference of a PR.
 type BaseRef struct {
 	Ref string `json:"ref"`
 	SHA string `json:"sha"`
 }
 
+// HeadRef represents the head branch reference of a PR.
 type HeadRef struct {
 	Ref string `json:"ref"`
 	SHA string `json:"sha"`
 }
 
+// CheckRun represents a single CI check run.
 type CheckRun struct {
 	ID         int64  `json:"id"`
 	Name       string `json:"name"`
@@ -53,12 +62,14 @@ type CheckRun struct {
 	Conclusion string `json:"conclusion"`
 }
 
+// CheckSuite represents a suite of CI checks.
 type CheckSuite struct {
 	ID         int64  `json:"id"`
 	Status     string `json:"status"`
 	Conclusion string `json:"conclusion"`
 }
 
+// Comment represents a comment on an issue or PR.
 type Comment struct {
 	ID   int64  `json:"id"`
 	Body string `json:"body"`
@@ -67,6 +78,7 @@ type Comment struct {
 	} `json:"user"`
 }
 
+// Issue represents a GitHub issue.
 type Issue struct {
 	Number int    `json:"number"`
 	Title  string `json:"title"`
@@ -77,6 +89,7 @@ type Issue struct {
 	} `json:"labels"`
 }
 
+// NewClient creates a GitHub API client with the given token and repo identifiers.
 func NewClient(token, repoOwner, repoName string) *Client {
 	return &Client{
 		token:     token,
@@ -129,6 +142,7 @@ func parseIntHeader(s string) int {
 	return n
 }
 
+// RateLimitExceeded returns true if the API rate limit has been hit.
 func (c *Client) RateLimitExceeded() bool {
 	return c.remaining <= 0 && time.Now().Before(c.resetAt)
 }
@@ -137,6 +151,7 @@ func (c *Client) repoPath() string {
 	return fmt.Sprintf("/repos/%s/%s", c.repoOwner, c.repoName)
 }
 
+// GetPR fetches a single pull request by number.
 func (c *Client) GetPR(number int) (*PullRequest, error) {
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/pulls/%d", number))
 	resp, err := c.do("GET", url, nil)
@@ -157,6 +172,7 @@ func (c *Client) GetPR(number int) (*PullRequest, error) {
 	return &pr, nil
 }
 
+// CreatePR creates a new pull request with the given parameters.
 func (c *Client) CreatePR(title, body, branch, baseBranch string, draft bool) (*PullRequest, error) {
 	payload := map[string]interface{}{
 		"title": title,
@@ -186,6 +202,7 @@ func (c *Client) CreatePR(title, body, branch, baseBranch string, draft bool) (*
 	return &pr, nil
 }
 
+// UpdatePR updates an existing pull request with the given fields.
 func (c *Client) UpdatePR(number int, updates map[string]interface{}) error {
 	data, _ := json.Marshal(updates)
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/pulls/%d", number))
@@ -202,10 +219,12 @@ func (c *Client) UpdatePR(number int, updates map[string]interface{}) error {
 	return nil
 }
 
+// MarkReadyForReview converts a draft PR to a regular PR.
 func (c *Client) MarkReadyForReview(number int) error {
 	return c.UpdatePR(number, map[string]interface{}{"draft": false})
 }
 
+// EnableAutoMerge enables auto-merge on a PR with the given merge method.
 func (c *Client) EnableAutoMerge(number int, mergeMethod string) error {
 	payload := map[string]interface{}{
 		"merge_method": mergeMethod,
@@ -225,10 +244,12 @@ func (c *Client) EnableAutoMerge(number int, mergeMethod string) error {
 	return nil
 }
 
+// ChangePRBase changes the base branch of a PR.
 func (c *Client) ChangePRBase(number int, newBase string) error {
 	return c.UpdatePR(number, map[string]interface{}{"base": newBase})
 }
 
+// FindPRByBranch looks up an open PR by head branch name.
 func (c *Client) FindPRByBranch(branch string) (*PullRequest, error) {
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/pulls?head=%s:%s&state=open", c.repoOwner, branch))
 	resp, err := c.do("GET", url, nil)
@@ -251,6 +272,7 @@ func (c *Client) FindPRByBranch(branch string) (*PullRequest, error) {
 	return &prs[0], nil
 }
 
+// GetCheckStatus returns the aggregate CI status for a PR.
 func (c *Client) GetCheckStatus(number int) (spec.CIStatus, error) {
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/pulls/%d/checks", number))
 	resp, err := c.do("GET", url, nil)
@@ -290,6 +312,7 @@ func (c *Client) GetCheckStatus(number int) (spec.CIStatus, error) {
 	return spec.CIPassing, nil
 }
 
+// GetFailedLogs returns a string summary of all failed CI checks for a PR.
 func (c *Client) GetFailedLogs(number int) (string, error) {
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/pulls/%d/checks", number))
 	resp, err := c.do("GET", url, nil)
@@ -322,6 +345,7 @@ func (c *Client) GetFailedLogs(number int) (string, error) {
 	return logs, nil
 }
 
+// CreateComment posts a comment on an issue or PR.
 func (c *Client) CreateComment(number int, body string) error {
 	payload := map[string]string{"body": body}
 	data, _ := json.Marshal(payload)
@@ -339,6 +363,7 @@ func (c *Client) CreateComment(number int, body string) error {
 	return nil
 }
 
+// GetComments returns all comments on an issue or PR.
 func (c *Client) GetComments(number int) ([]Comment, error) {
 	url := c.apiURL(c.repoPath() + fmt.Sprintf("/issues/%d/comments", number))
 	resp, err := c.do("GET", url, nil)
@@ -358,6 +383,7 @@ func (c *Client) GetComments(number int) ([]Comment, error) {
 	return comments, nil
 }
 
+// ListOpenPRs returns all open PRs for the repository.
 func (c *Client) ListOpenPRs() ([]PullRequest, error) {
 	url := c.apiURL(c.repoPath() + "/pulls?state=open")
 	resp, err := c.do("GET", url, nil)
@@ -377,6 +403,7 @@ func (c *Client) ListOpenPRs() ([]PullRequest, error) {
 	return prs, nil
 }
 
+// GetIssues returns all open issues matching the given labels.
 func (c *Client) GetIssues(labels []string) ([]Issue, error) {
 	url := c.apiURL(c.repoPath() + "/issues?state=open")
 	for _, label := range labels {

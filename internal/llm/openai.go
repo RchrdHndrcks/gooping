@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// OpenAIClient implements ProviderInterface for OpenAI's chat completion API.
 type OpenAIClient struct {
 	apiKey  string
 	baseURL string
@@ -17,11 +18,11 @@ type OpenAIClient struct {
 }
 
 type openAIRequest struct {
-	Model       string            `json:"model"`
-	Messages    []openAIMessage   `json:"messages"`
-	MaxTokens   int               `json:"max_tokens,omitempty"`
-	Temperature float64           `json:"temperature,omitempty"`
-	System      string            `json:"-"`
+	Model       string          `json:"model"`
+	Messages    []openAIMessage `json:"messages"`
+	MaxTokens   int             `json:"max_tokens,omitempty"`
+	Temperature float64         `json:"temperature,omitempty"`
+	System      string          `json:"-"`
 }
 
 type openAIMessage struct {
@@ -43,6 +44,8 @@ type openAIResponse struct {
 	Model string `json:"model"`
 }
 
+// NewOpenAI creates an OpenAI client using the OPENAI_API_KEY or OPENAI_KEY
+// environment variable.
 func NewOpenAI() *OpenAIClient {
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	if apiKey == "" {
@@ -58,6 +61,8 @@ func NewOpenAI() *OpenAIClient {
 	}
 }
 
+// NewOpenAIWithKey creates an OpenAI client with explicit credentials and
+// an optional custom base URL.
 func NewOpenAIWithKey(apiKey, baseURL string) *OpenAIClient {
 	if baseURL == "" {
 		baseURL = "https://api.openai.com/v1"
@@ -71,10 +76,12 @@ func NewOpenAIWithKey(apiKey, baseURL string) *OpenAIClient {
 	}
 }
 
+// Name returns the provider identifier ("openai").
 func (o *OpenAIClient) Name() string {
 	return "openai"
 }
 
+// Chat sends a chat completion request to OpenAI and returns the response.
 func (o *OpenAIClient) Chat(cfg CallConfig) (*Response, error) {
 	req := openAIRequest{
 		Model:       cfg.Model,

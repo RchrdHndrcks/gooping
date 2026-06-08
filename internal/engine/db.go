@@ -11,6 +11,8 @@ import (
 	_ "modernc.org/sqlite"
 )
 
+// WriteOp represents a write operation to be serialized through the single
+// writer goroutine.
 type WriteOp struct {
 	Op     string
 	Args   map[string]interface{}
@@ -20,6 +22,8 @@ type WriteOp struct {
 	Result interface{}
 }
 
+// DB wraps a SQLite connection with a single-writer goroutine that serializes
+// all write operations, ensuring thread-safe access without locks.
 type DB struct {
 	db     *sql.DB
 	writes chan WriteOp
@@ -29,6 +33,7 @@ type DB struct {
 	mu     sync.Mutex
 }
 
+// NewDB opens a SQLite database and starts the single-writer goroutine.
 func NewDB(dbPath string) (*DB, error) {
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
@@ -104,6 +109,7 @@ func (d *DB) executeOp(op WriteOp) {
 	}
 }
 
+// Exec sends an Exec query through the single writer.
 func (d *DB) Exec(query string, params ...interface{}) error {
 	done := make(chan error, 1)
 	d.writes <- WriteOp{
@@ -115,6 +121,8 @@ func (d *DB) Exec(query string, params ...interface{}) error {
 	return <-done
 }
 
+// BudgetCheck reserves budget for an LLM call if limits allow, returning an
+// error if the daily or per-run budget would be exceeded.
 func (d *DB) BudgetCheck(sessionID string, estimatedCost float64) error {
 	done := make(chan error, 1)
 	d.writes <- WriteOp{
@@ -189,6 +197,7 @@ func (d *DB) budgetCheckExec(sessionID string, estimatedCost float64) error {
 	return tx.Commit()
 }
 
+// ReserveLLMCall reserves budget for an LLM call and returns a reservation ID.
 func (d *DB) ReserveLLMCall(sessionID, model, phase, goroutine string, estimatedCost float64) (string, error) {
 	done := make(chan error, 1)
 	result := make(chan string, 1)
@@ -211,6 +220,7 @@ func (d *DB) ReserveLLMCall(sessionID, model, phase, goroutine string, estimated
 	return id, err
 }
 
+// CommitLLMCall updates an estimated LLM call with actual usage and cost.
 func (d *DB) CommitLLMCall(callID string, realCost float64, promptTokens, completionTokens int, durationMs int, success bool) error {
 	return d.Exec(`
 		UPDATE llm_calls SET
@@ -224,33 +234,42 @@ func (d *DB) CommitLLMCall(callID string, realCost float64, promptTokens, comple
 	`, realCost, promptTokens, completionTokens, durationMs, success, callID)
 }
 
+// RunMigrations executes the SQL schema to create tables and indexes.
 func (d *DB) RunMigrations(schema string) error {
 	_, err := d.db.Exec(schema)
 	return err
 }
 
+// GetDB returns the underlying sql.DB for read-only access by other subsystems.
 func (d *DB) GetDB() *sql.DB {
 	return d.db
 }
 
+// Close shuts down the writer goroutine and closes the database.
 func (d *DB) Close() error {
 	d.cancel()
 	d.wg.Wait()
 	return d.db.Close()
 }
 
+// ExecDirect executes a write query directly on the database bypassing the
+// single-writer queue. Used for internal batch operations.
 func (d *DB) ExecDirect(query string, params ...interface{}) (sql.Result, error) {
 	return d.db.Exec(query, params...)
 }
 
+// QueryRowDirect executes a read query returning a single row.
 func (d *DB) QueryRowDirect(query string, params ...interface{}) *sql.Row {
 	return d.db.QueryRow(query, params...)
 }
 
+// QueryDirect executes a read query returning multiple rows.
 func (d *DB) QueryDirect(query string, params ...interface{}) (*sql.Rows, error) {
 	return d.db.Query(query, params...)
 }
 
+// GetLastActiveSession returns the most recent session that is active, paused,
+// paused_for_review, or in wind-down.
 func (d *DB) GetLastActiveSession() *spec.Session {
 	row := d.db.QueryRow(`
 		SELECT id, goal, mode, status, iteration, autonomy, budget_used,
@@ -270,6 +289,7 @@ func (d *DB) GetLastActiveSession() *spec.Session {
 	return &s
 }
 
+// GetLastAction returns the latest action for a session, ordered by iteration desc.
 func (d *DB) GetLastAction(sessionID string) *spec.Action {
 	row := d.db.QueryRow(`
 		SELECT id, session_id, iteration, hash, attempt, action_type, description,
@@ -290,6 +310,7 @@ func (d *DB) GetLastAction(sessionID string) *spec.Action {
 	return &a
 }
 
+// CreateSession inserts a new session record.
 func (d *DB) CreateSession(session *spec.Session) error {
 	return d.Exec(`
 		INSERT INTO sessions (id, goal, mode, status, iteration, autonomy, budget_used, eval_yes_count, started_at)
@@ -298,6 +319,7 @@ func (d *DB) CreateSession(session *spec.Session) error {
 		session.Autonomy, session.BudgetUsed, session.EvalYesCount, session.StartedAt)
 }
 
+// UpdateSession persists changes to an existing session.
 func (d *DB) UpdateSession(session *spec.Session) error {
 	return d.Exec(`
 		UPDATE sessions SET status=?, iteration=?, budget_used=?, error_state=?,
@@ -307,10 +329,12 @@ func (d *DB) UpdateSession(session *spec.Session) error {
 		session.EvalYesCount, session.CrashedAt, session.CompletedAt, session.ID)
 }
 
+// MarkSessionFailed sets a session's status to failed with a reason.
 func (d *DB) MarkSessionFailed(sessionID, reason string) error {
 	return d.Exec(`UPDATE sessions SET status='failed', error_state=? WHERE id=?`, reason, sessionID)
 }
 
+// CreateAction inserts a new action record.
 func (d *DB) CreateAction(action *spec.Action) error {
 	return d.Exec(`
 		INSERT INTO actions (id, session_id, iteration, hash, attempt, action_type, description, files, branch_id, status, created_at)
@@ -319,16 +343,19 @@ func (d *DB) CreateAction(action *spec.Action) error {
 		action.ActionType, action.Description, action.Files, action.BranchID, action.Status, action.CreatedAt)
 }
 
+// UpdateAction persists changes to an existing action.
 func (d *DB) UpdateAction(action *spec.Action) error {
 	return d.Exec(`
 		UPDATE actions SET status=?, llm_cost=?, outcome=? WHERE id=?
 	`, action.Status, action.LLMCost, action.Outcome, action.ID)
 }
 
+// DeleteAction removes an action by ID.
 func (d *DB) DeleteAction(id string) error {
 	return d.Exec(`DELETE FROM actions WHERE id=?`, id)
 }
 
+// GetActionByHash looks up a non-failed action by session ID and plan hash.
 func (d *DB) GetActionByHash(sessionID, hash string) *spec.Action {
 	row := d.db.QueryRow(`
 		SELECT id, session_id, iteration, hash, attempt, action_type, description,
@@ -348,6 +375,7 @@ func (d *DB) GetActionByHash(sessionID, hash string) *spec.Action {
 	return &a
 }
 
+// CreateBranch inserts a new branch record.
 func (d *DB) CreateBranch(branch *spec.Branch) error {
 	return d.Exec(`
 		INSERT INTO branches (id, session_id, name, base_branch, base_is_gooping, is_active, diff_lines, created_at)
@@ -356,18 +384,22 @@ func (d *DB) CreateBranch(branch *spec.Branch) error {
 		branch.BaseIsGooping, branch.IsActive, branch.DiffLines, branch.CreatedAt)
 }
 
+// EndBranch marks a branch as inactive.
 func (d *DB) EndBranch(branchID string) error {
 	return d.Exec(`UPDATE branches SET is_active=FALSE WHERE id=?`, branchID)
 }
 
+// ReTargetBranch updates a branch's base branch.
 func (d *DB) ReTargetBranch(branchID, newBase string) error {
 	return d.Exec(`UPDATE branches SET base_branch=? WHERE id=?`, newBase, branchID)
 }
 
+// MarkBranchStale marks a branch as stale, triggering a rebase.
 func (d *DB) MarkBranchStale(branchID string) error {
 	return d.Exec(`UPDATE branches SET is_stale=TRUE WHERE id=?`, branchID)
 }
 
+// GetBranchesByBase returns all active branches with the given base branch.
 func (d *DB) GetBranchesByBase(baseBranch string) []spec.Branch {
 	rows, err := d.db.Query(`
 		SELECT id, session_id, name, base_branch, base_is_gooping, is_stale, is_active, diff_lines, created_at
@@ -390,6 +422,7 @@ func (d *DB) GetBranchesByBase(baseBranch string) []spec.Branch {
 	return branches
 }
 
+// GetActiveBranches returns all active branches for a session.
 func (d *DB) GetActiveBranches(sessionID string) []spec.Branch {
 	rows, err := d.db.Query(`
 		SELECT id, session_id, name, base_branch, base_is_gooping, is_stale, is_active, diff_lines, created_at
@@ -412,6 +445,7 @@ func (d *DB) GetActiveBranches(sessionID string) []spec.Branch {
 	return branches
 }
 
+// GetBranchByID returns a branch by its ID.
 func (d *DB) GetBranchByID(branchID string) *spec.Branch {
 	row := d.db.QueryRow(`
 		SELECT id, session_id, name, base_branch, base_is_gooping, is_stale, is_active, diff_lines, created_at
@@ -427,6 +461,7 @@ func (d *DB) GetBranchByID(branchID string) *spec.Branch {
 	return &b
 }
 
+// CreatePR inserts a new PR record.
 func (d *DB) CreatePR(pr *spec.PR) error {
 	return d.Exec(`
 		INSERT INTO prs (number, repo, session_id, branch_id, title, description, status, ci_status, draft, retries, max_retries, created_at)
@@ -435,38 +470,46 @@ func (d *DB) CreatePR(pr *spec.PR) error {
 		pr.Status, pr.CIStatus, pr.Draft, pr.Retries, pr.MaxRetries, pr.CreatedAt)
 }
 
+// UpdatePR persists changes to an existing PR.
 func (d *DB) UpdatePR(pr *spec.PR) error {
 	return d.Exec(`
 		UPDATE prs SET status=?, ci_status=?, draft=?, retries=? WHERE number=? AND repo=?
 	`, pr.Status, pr.CIStatus, pr.Draft, pr.Retries, pr.Number, pr.Repo)
 }
 
+// SetCIStatus updates the CI status of a PR.
 func (d *DB) SetCIStatus(pr spec.PR, status spec.CIStatus) error {
 	return d.Exec(`UPDATE prs SET ci_status=? WHERE number=? AND repo=?`, status, pr.Number, pr.Repo)
 }
 
+// SetStatus is an alias for SetCIStatus.
 func (d *DB) SetStatus(pr spec.PR, status spec.CIStatus) error {
 	return d.SetCIStatus(pr, status)
 }
 
+// IncrementRetries increments the retry count for a PR.
 func (d *DB) IncrementRetries(pr spec.PR) error {
 	return d.Exec(`UPDATE prs SET retries=retries+1 WHERE number=? AND repo=?`, pr.Number, pr.Repo)
 }
 
+// MarkPRMerged marks a PR as merged with the current timestamp.
 func (d *DB) MarkPRMerged(pr spec.PR) error {
 	now := time.Now()
 	return d.Exec(`UPDATE prs SET status='closed', merged_at=? WHERE number=? AND repo=?`, now, pr.Number, pr.Repo)
 }
 
+// MarkPRClosed marks a PR as closed without merge.
 func (d *DB) MarkPRClosed(pr spec.PR) error {
 	now := time.Now()
 	return d.Exec(`UPDATE prs SET status='closed', closed_at=? WHERE number=? AND repo=?`, now, pr.Number, pr.Repo)
 }
 
+// LinkPR updates the CI status for a PR identified by branch.
 func (d *DB) LinkPR(branchID string, prNumber int, repo string, ciStatus spec.CIStatus) error {
 	return d.Exec(`UPDATE prs SET ci_status=? WHERE number=? AND repo=?`, ciStatus, prNumber, repo)
 }
 
+// GetPRByBranchID returns the PR associated with a branch.
 func (d *DB) GetPRByBranchID(branchID string) *spec.PR {
 	row := d.db.QueryRow(`
 		SELECT number, repo, session_id, branch_id, title, description, status,
@@ -484,6 +527,7 @@ func (d *DB) GetPRByBranchID(branchID string) *spec.PR {
 	return &pr
 }
 
+// GetPRsByCIStatus returns all PRs with the given CI status.
 func (d *DB) GetPRsByCIStatus(ciStatus spec.CIStatus) []spec.PR {
 	rows, err := d.db.Query(`
 		SELECT number, repo, session_id, branch_id, title, description, status,
@@ -507,6 +551,7 @@ func (d *DB) GetPRsByCIStatus(ciStatus spec.CIStatus) []spec.PR {
 	return prs
 }
 
+// GetOpenPRs returns all open PRs for a session.
 func (d *DB) GetOpenPRs(sessionID string) []spec.PR {
 	rows, err := d.db.Query(`
 		SELECT number, repo, session_id, branch_id, title, description, status,
@@ -530,6 +575,7 @@ func (d *DB) GetOpenPRs(sessionID string) []spec.PR {
 	return prs
 }
 
+// SaveFix persists a CI fix record.
 func (d *DB) SaveFix(fix *spec.Fix) error {
 	return d.Exec(`
 		INSERT INTO fixes (id, session_id, pr_number, pr_repo, logs, diagnosis, summary, status)
@@ -537,6 +583,7 @@ func (d *DB) SaveFix(fix *spec.Fix) error {
 	`, fix.ID, fix.SessionID, fix.PRNumber, fix.PRRepo, fix.Logs, fix.Diagnosis, fix.Summary, fix.Status)
 }
 
+// GetNextUnplannedIssue returns the next open issue without an associated fix PR.
 func (d *DB) GetNextUnplannedIssue(sessionID string) *spec.Issue {
 	row := d.db.QueryRow(`
 		SELECT number, repo, session_id, title, body_hash, COALESCE(severity, ''), status, COALESCE(fix_pr, 0)
@@ -554,6 +601,7 @@ func (d *DB) GetNextUnplannedIssue(sessionID string) *spec.Issue {
 	return &i
 }
 
+// RecordPlanLoop records or increments the loop counter for a plan hash.
 func (d *DB) RecordPlanLoop(sessionID, planHash string) error {
 	_, err := d.db.Exec(`
 		INSERT INTO loop_detection (id, session_id, plan_hash, plan_type, description, count, first_seen, last_seen)
@@ -565,6 +613,7 @@ func (d *DB) RecordPlanLoop(sessionID, planHash string) error {
 	return err
 }
 
+// GetLoopCount returns how many times a plan hash has been detected as a loop.
 func (d *DB) GetLoopCount(sessionID, planHash string) int {
 	var count int
 	err := d.db.QueryRow(`
@@ -577,6 +626,7 @@ func (d *DB) GetLoopCount(sessionID, planHash string) int {
 	return count
 }
 
+// UpsertFingerprint inserts or updates a file fingerprint record.
 func (d *DB) UpsertFingerprint(path, hash string, size int64, modTime time.Time) error {
 	return d.Exec(`
 		INSERT INTO fingerprints (path, hash, size, mod_time, updated_at)
@@ -589,10 +639,12 @@ func (d *DB) UpsertFingerprint(path, hash string, size int64, modTime time.Time)
 	`, path, hash, size, modTime)
 }
 
+// DeleteFingerprint removes a file fingerprint record.
 func (d *DB) DeleteFingerprint(path string) error {
 	return d.Exec(`DELETE FROM fingerprints WHERE path = ?`, path)
 }
 
+// EnqueueRebase adds a rebase request to the queue.
 func (d *DB) EnqueueRebase(sessionID, branchID, reason string) error {
 	id := fmt.Sprintf("reb_%s_%s_%d", sessionID[:8], branchID[:8], time.Now().UnixNano())
 	_, err := d.db.Exec(`
@@ -602,10 +654,12 @@ func (d *DB) EnqueueRebase(sessionID, branchID, reason string) error {
 	return err
 }
 
+// MarkCIPending sets a PR's CI status to pending.
 func (d *DB) MarkCIPending(pr spec.PR) error {
 	return d.SetCIStatus(pr, spec.CIPending)
 }
 
+// CreateSpec persists a new SpecDoc.
 func (d *DB) CreateSpec(s *spec.SpecDoc) error {
 	return d.Exec(`
 		INSERT INTO specs (id, session_id, name, goal, context, design, api_interface, implementation, acceptance, status, auto_approved, pr_number, created_at, updated_at)
@@ -614,12 +668,14 @@ func (d *DB) CreateSpec(s *spec.SpecDoc) error {
 		s.Implementation, s.Acceptance, s.Status, s.AutoApproved, s.PRNumber, s.CreatedAt, s.UpdatedAt)
 }
 
+// UpdateSpec persists changes to an existing SpecDoc.
 func (d *DB) UpdateSpec(s *spec.SpecDoc) error {
 	return d.Exec(`
 		UPDATE specs SET status=?, auto_approved=?, pr_number=?, updated_at=? WHERE id=?
 	`, s.Status, s.AutoApproved, s.PRNumber, s.UpdatedAt, s.ID)
 }
 
+// GetPendingSpecs returns all draft specs for a session.
 func (d *DB) GetPendingSpecs(sessionID string) ([]spec.SpecDoc, error) {
 	rows, err := d.db.Query(`
 		SELECT id, session_id, name, goal, COALESCE(context, ''), COALESCE(design, ''),
@@ -644,11 +700,13 @@ func (d *DB) GetPendingSpecs(sessionID string) ([]spec.SpecDoc, error) {
 	return specs, nil
 }
 
+// CleanupEstimatedCalls removes stale estimated LLM call records older than 1 hour.
 func (d *DB) CleanupEstimatedCalls() error {
 	_, err := d.db.Exec(`DELETE FROM llm_calls WHERE estimated = TRUE AND created_at < datetime('now', '-1 hour')`)
 	return err
 }
 
+// GetSession returns a session by its ID.
 func (d *DB) GetSession(id string) *spec.Session {
 	row := d.db.QueryRow(`
 		SELECT id, goal, mode, status, iteration, autonomy, budget_used,
@@ -665,6 +723,7 @@ func (d *DB) GetSession(id string) *spec.Session {
 	return &s
 }
 
+// SaveLearning persists a learning record (dedup by body_hash).
 func (d *DB) SaveLearning(l *spec.Learning) error {
 	return d.Exec(`
 		INSERT OR IGNORE INTO learnings (id, session_id, category, description, body_hash, keywords, context, source_pr)
@@ -672,6 +731,7 @@ func (d *DB) SaveLearning(l *spec.Learning) error {
 	`, l.ID, l.SessionID, l.Category, l.Description, l.BodyHash, l.Keywords, l.Context, l.SourcePR)
 }
 
+// GetUnappliedLearnings returns up to 20 unapplied learnings for a session.
 func (d *DB) GetUnappliedLearnings(sessionID string) ([]spec.Learning, error) {
 	rows, err := d.db.Query(`
 		SELECT id, session_id, category, description, body_hash, COALESCE(keywords, ''),

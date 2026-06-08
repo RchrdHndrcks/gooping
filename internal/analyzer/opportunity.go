@@ -4,14 +4,18 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// OpportunityDetector analyzes the NavigationMap and identifies opportunities
+// for codebase improvement.
 type OpportunityDetector struct {
 	analyzer *Analyzer
 }
 
+// NewOpportunityDetector creates an OpportunityDetector for the given Analyzer.
 func NewOpportunityDetector(a *Analyzer) *OpportunityDetector {
 	return &OpportunityDetector{analyzer: a}
 }
 
+// Detect returns a list of opportunities found in the navigation map.
 func (d *OpportunityDetector) Detect(navMap *spec.NavigationMap) []spec.Opportunity {
 	var opportunities []spec.Opportunity
 

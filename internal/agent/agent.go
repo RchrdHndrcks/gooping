@@ -1,3 +1,6 @@
+// Package agent implements the core Agent type that coordinates session
+// lifecycle, recovery, goal completion, loop detection, and background tasks
+// like rebase scheduling.
 package agent
 
 import (
@@ -14,6 +17,7 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// AgentDB defines the database interface required by the Agent.
 type AgentDB interface {
 	GetLastActiveSession() *spec.Session
 	GetLastAction(sessionID string) *spec.Action
@@ -57,6 +61,7 @@ type AgentDB interface {
 	MarkSessionFailed(sessionID, reason string) error
 }
 
+// Agent ties together all subsystems and manages session lifecycle.
 type Agent struct {
 	DB              AgentDB
 	Git             *git.Repo
@@ -69,6 +74,7 @@ type Agent struct {
 	Logger          *log.Logger
 }
 
+// New creates a new Agent with the given subsystems.
 func New(db AgentDB, repo *git.Repo, mem *memory.Memory, notifier *notifier.Notifier,
 	ciWatcher *observer.CIWatcher, prWatcher *observer.PRStatusWatcher,
 	plannerInst *planner.Planner, cfg *spec.Config) *Agent {
@@ -86,6 +92,7 @@ func New(db AgentDB, repo *git.Repo, mem *memory.Memory, notifier *notifier.Noti
 	}
 }
 
+// NewSession creates and persists a new session from the agent configuration.
 func (a *Agent) NewSession() *spec.Session {
 	id := fmt.Sprintf("ses_%s_%d", a.Config.Goal[:min(len(a.Config.Goal), 8)], time.Now().UnixNano())
 
@@ -108,6 +115,8 @@ func (a *Agent) NewSession() *spec.Session {
 	return session
 }
 
+// Recover attempts to recover the last active session. If the last action was
+// interrupted, it tries to resume from the last persisted state.
 func (a *Agent) Recover() *spec.Session {
 	session := a.DB.GetLastActiveSession()
 	if session == nil {
@@ -173,6 +182,8 @@ func (a *Agent) recoverAction(session *spec.Session, action *spec.Action) error 
 	return nil
 }
 
+// Complete marks the session as completed and enters wind-down if there are
+// open PRs waiting to be merged.
 func (a *Agent) Complete(session *spec.Session, reason string) {
 	session.Status = spec.SessionCompleted
 	now := time.Now()
@@ -217,15 +228,19 @@ func (a *Agent) waitForPRsToMerge(session *spec.Session) {
 	}
 }
 
+// Pause logs a pause event with a formatted reason.
 func (a *Agent) Pause(reason, format string, args ...interface{}) {
 	a.Notifier.Notify(fmt.Sprintf("Paused: "+reason+": "+format, args...))
 }
 
+// HandleBudgetExceeded logs and notifies when the budget is exceeded.
 func (a *Agent) HandleBudgetExceeded(err error) {
 	log.Printf("Budget exceeded: %v", err)
 	a.Notifier.BudgetExceeded(a.Config.LLM.Budget.DailyUSD)
 }
 
+// HandleLoopDetection handles repeated plan detection according to the
+// configured loop action (skip, abort, escalate, or reframe).
 func (a *Agent) HandleLoopDetection(session *spec.Session, planHash string) {
 	action := spec.LoopAction(a.Config.Loop.OnLoopDetection)
 
@@ -258,18 +273,22 @@ func nextMode(m spec.Mode) spec.Mode {
 	}
 }
 
+// HandleBugIssue handles a detected bug issue.
 func (a *Agent) HandleBugIssue(session *spec.Session, issue *spec.Issue) {
 	log.Printf("Handling bug issue #%d: %s", issue.Number, issue.Title)
 }
 
+// HandleFix handles a fix queued from a CI failure.
 func (a *Agent) HandleFix(fix *spec.Fix) {
 	log.Printf("Handling fix for PR #%d", fix.PRNumber)
 }
 
+// HandleRebase handles a rebase queued from external changes or stale branches.
 func (a *Agent) HandleRebase(rebase *spec.RebaseQueueItem) {
 	log.Printf("Handling rebase for branch %s (reason: %s)", rebase.BranchID, rebase.Reason)
 }
 
+// RebaseScheduler creates a new RebaseScheduler for periodic stale-branch checking.
 func (a *Agent) RebaseScheduler() *RebaseScheduler {
 	return &RebaseScheduler{
 		db:     a.DB,
@@ -278,17 +297,20 @@ func (a *Agent) RebaseScheduler() *RebaseScheduler {
 	}
 }
 
+// RebaseSchedulerDB is the subset of database methods needed by RebaseScheduler.
 type RebaseSchedulerDB interface {
 	GetActiveBranches(sessionID string) []spec.Branch
 	EnqueueRebase(sessionID, branchID, reason string) error
 }
 
+// RebaseScheduler periodically checks for stale branches and enqueues rebases.
 type RebaseScheduler struct {
 	db     RebaseSchedulerDB
 	git    *git.Repo
 	config spec.GitConfig
 }
 
+// Run starts the stale-branch check loop.
 func (s *RebaseScheduler) Run(ctx context.Context, sessionID string) {
 	staleAfter, _ := time.ParseDuration(s.config.RebaseStaleAfter)
 	if staleAfter == 0 {

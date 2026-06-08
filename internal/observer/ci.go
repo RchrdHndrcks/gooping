@@ -12,6 +12,8 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// CIWatcher polls GitHub for CI check status on pending PRs and handles
+// pass/fail results according to the configured autonomy level.
 type CIWatcher struct {
 	PollInterval time.Duration
 	GitHub       *githubapi.Client
@@ -20,6 +22,7 @@ type CIWatcher struct {
 	Notifier     *notifier.Notifier
 }
 
+// CIStore defines the database methods needed by CIWatcher.
 type CIStore interface {
 	GetPRsByCIStatus(status spec.CIStatus) []spec.PR
 	SetCIStatus(pr spec.PR, status spec.CIStatus) error
@@ -29,6 +32,7 @@ type CIStore interface {
 	GetSession(sessionID string) *spec.Session
 }
 
+// NewCIWatcher creates a CIWatcher with the given dependencies.
 func NewCIWatcher(pollInterval time.Duration, github *githubapi.Client, db CIStore, llmClient *llm.Client, notifier *notifier.Notifier) *CIWatcher {
 	return &CIWatcher{
 		PollInterval: pollInterval,
@@ -39,6 +43,7 @@ func NewCIWatcher(pollInterval time.Duration, github *githubapi.Client, db CISto
 	}
 }
 
+// Run starts the CI polling loop, checking pending PRs at each tick.
 func (w *CIWatcher) Run(ctx context.Context, sessionID string) {
 	ticker := time.NewTicker(w.PollInterval)
 	defer ticker.Stop()

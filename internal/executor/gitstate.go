@@ -6,14 +6,20 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/git"
 )
 
+// GitState manages the working tree state machine for entering and exiting
+// phases with automatic stashing, checkout, and rollback.
 type GitState struct {
 	Git *git.Repo
 }
 
+// NewGitState creates a GitState wrapping the given Repo.
 func NewGitState(repo *git.Repo) *GitState {
 	return &GitState{Git: repo}
 }
 
+// EnterPhase stashes any uncommitted changes, checks out the expected branch,
+// and fetches if the local branch is behind its upstream. Returns a stash ref
+// that must be passed to ExitPhase.
 func (g *GitState) EnterPhase(phaseName string, expectedBranch string) (stashRef string, err error) {
 	if g.Git.HasUncommittedChanges() || g.Git.HasUntrackedFiles() {
 		stashRef, err = g.Git.StashWithUntracked("gooping: " + phaseName)
@@ -38,6 +44,8 @@ func (g *GitState) EnterPhase(phaseName string, expectedBranch string) (stashRef
 	return stashRef, nil
 }
 
+// ExitPhase either drops the stash on success or resets + pops the stash on
+// failure, restoring the original working tree state.
 func (g *GitState) ExitPhase(success bool, phaseName string, stashRef string) {
 	if success {
 		if stashRef != "" {

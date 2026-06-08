@@ -7,12 +7,15 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/llm"
 )
 
+// ConflictResolver resolves git merge conflicts by asking the LLM for
+// resolutions, with retry logic and automatic rollback on failure.
 type ConflictResolver struct {
 	git        *git.Repo
 	llm        *llm.Client
 	maxRetries int
 }
 
+// NewConflictResolver creates a ConflictResolver with retry limit.
 func NewConflictResolver(repo *git.Repo, llmClient *llm.Client, maxRetries int) *ConflictResolver {
 	return &ConflictResolver{
 		git:        repo,
@@ -21,6 +24,8 @@ func NewConflictResolver(repo *git.Repo, llmClient *llm.Client, maxRetries int) 
 	}
 }
 
+// Resolve attempts to resolve conflicts up to maxRetries times. Each attempt
+// asks the LLM for a resolution, applies it, and verifies with a rebase.
 func (r *ConflictResolver) Resolve(branch, baseBranch, planDescription string) error {
 	for attempt := 0; attempt < r.maxRetries; attempt++ {
 		conflicts := r.git.GetConflicts()

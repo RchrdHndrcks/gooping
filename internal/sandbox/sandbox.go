@@ -1,3 +1,5 @@
+// Package sandbox provides Docker-based and local verification of code changes
+// through build, test, and lint commands in an isolated environment.
 package sandbox
 
 import (
@@ -10,15 +12,20 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Sandbox runs verification commands in an isolated Docker container or
+// directly on the host.
 type Sandbox struct {
 	cfg     spec.SandboxConfig
 	workDir string
 }
 
+// New creates a Sandbox for the given configuration and working directory.
 func New(cfg spec.SandboxConfig, workDir string) *Sandbox {
 	return &Sandbox{cfg: cfg, workDir: workDir}
 }
 
+// Verify runs the verification pipeline (build, test, lint) either in Docker
+// or locally depending on configuration.
 func (s *Sandbox) Verify(verifyCfg spec.AutoVerifyConfig) error {
 	if !s.cfg.Enabled {
 		fmt.Println("WARNING: Sandbox disabled. Skipping verification.")
@@ -99,6 +106,7 @@ func (s *Sandbox) runDocker(verifyCfg spec.AutoVerifyConfig) error {
 	}
 }
 
+// VerifyLocal runs the build, test, and lint commands directly on the host.
 func (s *Sandbox) VerifyLocal(verifyCfg spec.AutoVerifyConfig) error {
 	cmds := []struct {
 		name string

@@ -1,3 +1,5 @@
+// Package observer implements background watchers that monitor CI status and
+// PR lifecycle (merged/closed) asynchronously from the main agent loop.
 package observer
 
 import (
@@ -10,6 +12,8 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// PRStatusWatcher polls GitHub for PR status changes (merged/closed) and
+// handles re-targeting of stacked branches when a base PR is merged.
 type PRStatusWatcher struct {
 	PollInterval time.Duration
 	GitHub       *githubapi.Client
@@ -18,10 +22,12 @@ type PRStatusWatcher struct {
 	Config       PRWatcherConfig
 }
 
+// PRWatcherConfig holds configuration for the PR status watcher.
 type PRWatcherConfig struct {
 	BaseBranch string
 }
 
+// PRStore defines the database methods needed by PRStatusWatcher.
 type PRStore interface {
 	GetOpenPRs(sessionID string) []spec.PR
 	MarkPRMerged(pr spec.PR) error
@@ -34,6 +40,7 @@ type PRStore interface {
 	EnqueueRebase(sessionID, branchID, reason string) error
 }
 
+// NewPRStatusWatcher creates a PRStatusWatcher with the given dependencies.
 func NewPRStatusWatcher(pollInterval time.Duration, github *githubapi.Client, db PRStore, notifier *notifier.Notifier, cfg PRWatcherConfig) *PRStatusWatcher {
 	return &PRStatusWatcher{
 		PollInterval: pollInterval,
@@ -44,6 +51,7 @@ func NewPRStatusWatcher(pollInterval time.Duration, github *githubapi.Client, db
 	}
 }
 
+// Run starts the polling loop, checking each open PR for status changes.
 func (w *PRStatusWatcher) Run(ctx context.Context, sessionID string) {
 	ticker := time.NewTicker(w.PollInterval)
 	defer ticker.Stop()
