@@ -1,3 +1,6 @@
+// Package engine implements the core orchestration layer for Gooping. It
+// initializes all subsystems (DB, agent, sandbox, observers) and runs the
+// main SNIFF → THINK → ACT loop with background CI and PR status watchers.
 package engine
 
 import (
@@ -17,6 +20,8 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Engine is the top-level coordinator that wires together all subsystems and
+// runs the main agent loop.
 type Engine struct {
 	DB      *DB
 	Agent   *agent.Agent
@@ -24,6 +29,8 @@ type Engine struct {
 	Sandbox *sandbox.Sandbox
 }
 
+// New initializes all engine subsystems (DB, git, GitHub client, notifier,
+// memory, planner, observers, sandbox) and returns a ready-to-run Engine.
 func New(cfg *spec.Config, dbPath string) (*Engine, error) {
 	db, err := NewDB(dbPath)
 	if err != nil {
@@ -62,6 +69,8 @@ func New(cfg *spec.Config, dbPath string) (*Engine, error) {
 	}, nil
 }
 
+// Run starts the main agent loop: recovery, background watchers, and the
+// SNIFF → THINK → ACT cycle with rebase, fix, and evaluation checks.
 func (e *Engine) Run(ctx context.Context) error {
 	session := e.Agent.Recover()
 	if session == nil {
@@ -82,7 +91,6 @@ func (e *Engine) Run(ctx context.Context) error {
 
 	minInterval := parseDuration(e.Config.Loop.MinInterval, 5*time.Minute)
 	maxInterval := parseDuration(e.Config.Loop.MaxInterval, 1*time.Hour)
-	_ = maxInterval
 
 	backoff := minInterval
 
@@ -195,10 +203,12 @@ func (e *Engine) getCurrentBranch(session *spec.Session) *spec.Branch {
 	return &branches[len(branches)-1]
 }
 
+// Status returns the current engine status string.
 func (e *Engine) Status() string {
 	return "running"
 }
 
+// Close shuts down the engine and its database connection.
 func (e *Engine) Close() error {
 	return e.DB.Close()
 }

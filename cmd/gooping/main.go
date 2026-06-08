@@ -1,3 +1,5 @@
+// Command gooping is the entry point for the Gooping autonomous codebase agent.
+// It loads configuration, initializes the engine, and runs the main loop.
 package main
 
 import (

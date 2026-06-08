@@ -8,15 +8,19 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// PRManager handles creating and updating pull requests on GitHub.
 type PRManager struct {
 	github *githubapi.Client
 	cfg    spec.GitConfig
 }
 
+// NewPRManager creates a PRManager with the given GitHub client and config.
 func NewPRManager(client *githubapi.Client, cfg spec.GitConfig) *PRManager {
 	return &PRManager{github: client, cfg: cfg}
 }
 
+// CreateOrUpdatePR finds an existing PR for the branch or creates a new draft
+// PR, returning the PR metadata.
 func (m *PRManager) CreateOrUpdatePR(action *spec.Action, session *spec.Session, branchName string) (*spec.PR, error) {
 	title := fmt.Sprintf("[Gooping] %s", action.Description)
 	body := fmt.Sprintf(`## Summary

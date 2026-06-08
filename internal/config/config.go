@@ -1,3 +1,5 @@
+// Package config handles loading, validating, and producing default
+// configuration for the Gooping agent from YAML files.
 package config
 
 import (
@@ -9,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// Load reads a YAML config file, parses it, and validates the result.
 func Load(path string) (*spec.Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -27,6 +30,7 @@ func Load(path string) (*spec.Config, error) {
 	return cfg, nil
 }
 
+// Validate checks config invariants and returns a list of validation errors.
 func Validate(cfg *spec.Config) []error {
 	var errs []error
 
@@ -66,6 +70,7 @@ func Validate(cfg *spec.Config) []error {
 	return errs
 }
 
+// DefaultConfig returns a configuration with sensible defaults for all fields.
 func DefaultConfig() *spec.Config {
 	return &spec.Config{
 		Version:        "1",

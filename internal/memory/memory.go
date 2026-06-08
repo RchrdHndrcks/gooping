@@ -1,3 +1,6 @@
+// Package memory provides a SQLite-backed persistence layer for storing and
+// retrieving learnings (knowledge extracted from CI failures and reviews),
+// with deduplication, pruning, and reinjection into the agent loop.
 package memory
 
 import (
@@ -8,15 +11,19 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Memory provides CRUD operations for learnings and maintenance tasks like
+// pruning old records.
 type Memory struct {
 	db        *sql.DB
 	sessionID string
 }
 
+// New creates a Memory instance backed by the given database connection.
 func New(db *sql.DB, sessionID string) *Memory {
 	return &Memory{db: db, sessionID: sessionID}
 }
 
+// SaveLearning persists a learning record with deduplication by body_hash.
 func (m *Memory) SaveLearning(category, description, bodyHash, keywords, context string, sourcePR int) error {
 	id := fmt.Sprintf("lrn_%s_%d", m.sessionID[:8], time.Now().UnixNano())
 	_, err := m.db.Exec(`
@@ -26,6 +33,7 @@ func (m *Memory) SaveLearning(category, description, bodyHash, keywords, context
 	return err
 }
 
+// GetLearnings retrieves unapplied learnings, optionally filtered by category.
 func (m *Memory) GetLearnings(category string, limit int) ([]spec.Learning, error) {
 	if limit <= 0 {
 		limit = 20
@@ -66,11 +74,14 @@ func (m *Memory) GetLearnings(category string, limit int) ([]spec.Learning, erro
 	return learnings, nil
 }
 
+// MarkApplied marks a learning as applied.
 func (m *Memory) MarkApplied(id string) error {
 	_, err := m.db.Exec(`UPDATE learnings SET applied=TRUE, applied_at=datetime('now') WHERE id=?`, id)
 	return err
 }
 
+// ReinjectLearnings retrieves recent unapplied learnings, marks them as
+// applied, and logs them for reinjection into the planning phase.
 func (m *Memory) ReinjectLearnings(session *spec.Session) error {
 	learnings, err := m.GetLearnings("", 10)
 	if err != nil {
@@ -84,6 +95,7 @@ func (m *Memory) ReinjectLearnings(session *spec.Session) error {
 	return nil
 }
 
+// HasDuplicate checks whether a learning with the given body_hash already exists.
 func (m *Memory) HasDuplicate(bodyHash string) bool {
 	var count int
 	err := m.db.QueryRow(`SELECT COUNT(*) FROM learnings WHERE body_hash = ?`, bodyHash).Scan(&count)
@@ -93,6 +105,7 @@ func (m *Memory) HasDuplicate(bodyHash string) bool {
 	return count > 0
 }
 
+// PruneOldActions deletes actions older than retentionDays for non-active sessions.
 func (m *Memory) PruneOldActions(retentionDays int) error {
 	_, err := m.db.Exec(`
 		DELETE FROM actions WHERE created_at < datetime('now', '-' || ? || ' days')
@@ -101,6 +114,7 @@ func (m *Memory) PruneOldActions(retentionDays int) error {
 	return err
 }
 
+// PruneOldLearnings deletes unapplied learnings older than retentionDays.
 func (m *Memory) PruneOldLearnings(retentionDays int) error {
 	_, err := m.db.Exec(`
 		DELETE FROM learnings WHERE applied = FALSE
@@ -109,6 +123,7 @@ func (m *Memory) PruneOldLearnings(retentionDays int) error {
 	return err
 }
 
+// PruneOldLLMCalls deletes LLM call records older than retentionDays.
 func (m *Memory) PruneOldLLMCalls(retentionDays int) error {
 	_, err := m.db.Exec(`
 		DELETE FROM llm_calls WHERE created_at < datetime('now', '-' || ? || ' days')

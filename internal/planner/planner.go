@@ -1,3 +1,5 @@
+// Package planner implements the THINK phase: converting NavigationMap data
+// into ActionPlans and evaluating goal completion.
 package planner
 
 import (
@@ -6,14 +8,18 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Planner converts navigation maps into action plans based on session mode.
 type Planner struct {
 	cfg spec.LoopConfig
 }
 
+// New creates a Planner with the given loop configuration.
 func New(cfg spec.LoopConfig) *Planner {
 	return &Planner{cfg: cfg}
 }
 
+// Think generates an ActionPlan from the navigation map and session state.
+// Returns nil if no plan can be produced.
 func (p *Planner) Think(navMap *spec.NavigationMap, session *spec.Session) *spec.ActionPlan {
 	if navMap == nil {
 		return nil

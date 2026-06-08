@@ -9,15 +9,19 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// BranchManager handles branch naming, creation, and allocation for the
+// stacking strategy.
 type BranchManager struct {
 	git   *git.Repo
 	cfg   spec.GitConfig
 }
 
+// NewBranchManager creates a BranchManager with the given Repo and config.
 func NewBranchManager(repo *git.Repo, cfg spec.GitConfig) *BranchManager {
 	return &BranchManager{git: repo, cfg: cfg}
 }
 
+// BranchName generates a branch name following the gooping/<mode>/<slug>[-<seq>] convention.
 func (m *BranchManager) BranchName(mode spec.Mode, slug string, seq int) string {
 	name := fmt.Sprintf("%s/%s/%s", m.cfg.BranchPrefix, string(mode), slug)
 	if seq > 0 {
@@ -26,6 +30,7 @@ func (m *BranchManager) BranchName(mode spec.Mode, slug string, seq int) string 
 	return name
 }
 
+// CreateBranch checks out an existing branch or creates a new one from baseBranch.
 func (m *BranchManager) CreateBranch(name, baseBranch string) error {
 	if m.git.BranchExists(name) {
 		return m.git.Checkout(name)
@@ -42,6 +47,8 @@ func (m *BranchManager) CreateBranch(name, baseBranch string) error {
 	return nil
 }
 
+// AllocateBranch allocates a new branch for the given session, slug, and mode,
+// implementing the stacking strategy by branching from the last active branch.
 func (m *BranchManager) AllocateBranch(sessionID, slug string, branches []spec.Branch, mode spec.Mode, baseBranch string) *spec.Branch {
 	seq := 0
 	for _, b := range branches {
@@ -75,15 +82,18 @@ func (m *BranchManager) AllocateBranch(sessionID, slug string, branches []spec.B
 	}
 }
 
+// RebaseHandler handles rebasing branches with fetch support.
 type RebaseHandler struct {
-	git      *git.Repo
+	git        *git.Repo
 	maxRetries int
 }
 
+// NewRebaseHandler creates a RebaseHandler with the given retry limit.
 func NewRebaseHandler(repo *git.Repo, maxRetries int) *RebaseHandler {
 	return &RebaseHandler{git: repo, maxRetries: maxRetries}
 }
 
+// RebaseBranch checks out the branch, fetches, and rebases onto baseBranch.
 func (h *RebaseHandler) RebaseBranch(branch, baseBranch string) error {
 	if err := h.git.Checkout(branch); err != nil {
 		return fmt.Errorf("checkout %s: %w", branch, err)
@@ -100,6 +110,7 @@ func (h *RebaseHandler) RebaseBranch(branch, baseBranch string) error {
 	return nil
 }
 
+// UpdateDiffStats computes the diff line count between a branch and its base.
 func (m *BranchManager) UpdateDiffStats(branchName, baseBranch string) (int, error) {
 	lines, err := m.git.DiffStat(baseBranch)
 	if err != nil {
@@ -108,6 +119,7 @@ func (m *BranchManager) UpdateDiffStats(branchName, baseBranch string) (int, err
 	return lines, nil
 }
 
+// GetSlugFromPath derives a branch slug from a list of file paths.
 func (m *BranchManager) GetSlugFromPath(paths []string) string {
 	if len(paths) == 0 {
 		return "work"

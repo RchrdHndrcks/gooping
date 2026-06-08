@@ -1,5 +1,7 @@
 package memory
 
+// Schema is the full DDL for the Gooping SQLite database, including all
+// tables, indexes, and constraints.
 var Schema = `
 CREATE TABLE IF NOT EXISTS schema_version (
     version     INTEGER PRIMARY KEY,

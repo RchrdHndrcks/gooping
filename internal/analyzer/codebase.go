@@ -1,3 +1,6 @@
+// Package analyzer implements the SNIFF phase: examining the codebase
+// structure, detecting external changes via fingerprints, and identifying
+// opportunities for improvement.
 package analyzer
 
 import (
@@ -8,21 +11,26 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// Analyzer examines the codebase to build navigation maps and detect changes.
 type Analyzer struct {
 	repo *git.Repo
 	db   CodebaseDB
 }
 
+// CodebaseDB defines the database methods needed by the Analyzer.
 type CodebaseDB interface {
 	UpsertFingerprint(path, hash string, size int64, modTime time.Time) error
 	GetActiveBranches(sessionID string) []spec.Branch
 	EnqueueRebase(sessionID, branchID, reason string) error
 }
 
+// New creates an Analyzer for the given repo and database.
 func New(repo *git.Repo, db CodebaseDB) *Analyzer {
 	return &Analyzer{repo: repo, db: db}
 }
 
+// Sniff examines the repo, detects external changes, and returns a NavigationMap.
+// If changes are detected, it enqueues rebases for all active branches.
 func (a *Analyzer) Sniff(repo *git.Repo, sessionID string) *spec.NavigationMap {
 	navMap := a.buildNavMap(repo)
 

@@ -6,16 +6,21 @@ import (
 	"strings"
 )
 
+// MaxLearningsPerSession caps the number of stored learnings per session.
 const MaxLearningsPerSession = 200
 
+// LearningExtractor extracts structured learnings from CI failures and review
+// comments, with deduplication.
 type LearningExtractor struct {
 	memory *Memory
 }
 
+// NewLearningExtractor creates a LearningExtractor backed by the given Memory.
 func NewLearningExtractor(memory *Memory) *LearningExtractor {
 	return &LearningExtractor{memory: memory}
 }
 
+// ExtractFromCIFailure saves a learning extracted from a CI failure log.
 func (e *LearningExtractor) ExtractFromCIFailure(prNumber int, logs, diagnosis string) error {
 	bodyHash := computeHash(fmt.Sprintf("ci_fail_%d_%s", prNumber, logs[:min(len(logs), 200)]))
 
@@ -38,6 +43,7 @@ func (e *LearningExtractor) ExtractFromCIFailure(prNumber int, logs, diagnosis s
 	)
 }
 
+// ExtractFromReview saves a learning extracted from a PR review comment.
 func (e *LearningExtractor) ExtractFromReview(prNumber int, comments string) error {
 	bodyHash := computeHash(fmt.Sprintf("review_%d_%s", prNumber, comments[:min(len(comments), 200)]))
 
@@ -55,6 +61,7 @@ func (e *LearningExtractor) ExtractFromReview(prNumber int, comments string) err
 	)
 }
 
+// ExtractFromBuild saves a learning extracted from build output.
 func (e *LearningExtractor) ExtractFromBuild(description, keywords string) error {
 	bodyHash := computeHash(fmt.Sprintf("build_%s", description))
 

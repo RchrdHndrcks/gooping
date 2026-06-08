@@ -10,6 +10,7 @@ import (
 	"time"
 )
 
+// AnthropicClient implements ProviderInterface for Anthropic's Messages API.
 type AnthropicClient struct {
 	apiKey  string
 	baseURL string
@@ -41,6 +42,8 @@ type anthropicResponse struct {
 	Model string `json:"model"`
 }
 
+// NewAnthropic creates an Anthropic client using the ANTHROPIC_API_KEY or
+// ANTHROPIC_KEY environment variable.
 func NewAnthropic() *AnthropicClient {
 	apiKey := os.Getenv("ANTHROPIC_API_KEY")
 	if apiKey == "" {
@@ -56,6 +59,8 @@ func NewAnthropic() *AnthropicClient {
 	}
 }
 
+// NewAnthropicWithKey creates an Anthropic client with explicit credentials
+// and an optional custom base URL.
 func NewAnthropicWithKey(apiKey, baseURL string) *AnthropicClient {
 	if baseURL == "" {
 		baseURL = "https://api.anthropic.com/v1"
@@ -69,10 +74,12 @@ func NewAnthropicWithKey(apiKey, baseURL string) *AnthropicClient {
 	}
 }
 
+// Name returns the provider identifier ("anthropic").
 func (a *AnthropicClient) Name() string {
 	return "anthropic"
 }
 
+// Chat sends a messages request to Anthropic and returns the response.
 func (a *AnthropicClient) Chat(cfg CallConfig) (*Response, error) {
 	req := anthropicRequest{
 		Model:       cfg.Model,

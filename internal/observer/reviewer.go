@@ -9,12 +9,15 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/memory"
 )
 
+// Reviewer monitors PR review comments and extracts learnings from human
+// feedback.
 type Reviewer struct {
-	github          *githubapi.Client
-	llm             *llm.Client
-	learningExtractor *memory.LearningExtractor
+	github             *githubapi.Client
+	llm                *llm.Client
+	learningExtractor  *memory.LearningExtractor
 }
 
+// NewReviewer creates a Reviewer with the given dependencies.
 func NewReviewer(github *githubapi.Client, llmClient *llm.Client, learningExtractor *memory.LearningExtractor) *Reviewer {
 	return &Reviewer{
 		github:             github,
@@ -23,6 +26,8 @@ func NewReviewer(github *githubapi.Client, llmClient *llm.Client, learningExtrac
 	}
 }
 
+// CheckForReviewComments fetches comments on a PR and extracts learnings
+// from non-gooping comments.
 func (r *Reviewer) CheckForReviewComments(prNumber int) error {
 	comments, err := r.github.GetComments(prNumber)
 	if err != nil {
@@ -44,6 +49,8 @@ func (r *Reviewer) isGoopingComment(body string) bool {
 	return len(body) > 10 && body[:11] == "<!-- gooping -->"
 }
 
+// AnalyzeReviewComments fetches and logs review comments, filtering out
+// gooping's own comments.
 func (r *Reviewer) AnalyzeReviewComments(prNumber int) error {
 	comments, err := r.github.GetComments(prNumber)
 	if err != nil {

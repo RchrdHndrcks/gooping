@@ -1,3 +1,6 @@
+// Package executor implements the ACT phase: code generation from LLM prompts,
+// safety checking, edit application, sandbox verification, git commit/push, and
+// branch/PR management.
 package executor
 
 import (
@@ -11,12 +14,16 @@ import (
 	"github.com/RchrdHndrcks/falopa/gooping/internal/spec"
 )
 
+// CodeGenerator produces code edits from LLM-generated plans, with
+// truncation-aware retries and safety checks.
 type CodeGenerator struct {
 	llm        *llm.Client
 	editParser *edit.Parser
 	safety     *edit.Safety
 }
 
+// NewCodeGenerator creates a CodeGenerator with the given LLM client, safety
+// checker, and edit parser.
 func NewCodeGenerator(llmClient *llm.Client, safety *edit.Safety) *CodeGenerator {
 	return &CodeGenerator{
 		llm:        llmClient,
@@ -25,6 +32,8 @@ func NewCodeGenerator(llmClient *llm.Client, safety *edit.Safety) *CodeGenerator
 	}
 }
 
+// Generate sends the plan to the LLM, parses the response into EditOperations,
+// and runs safety checks. Retries up to 3 times on truncation.
 func (g *CodeGenerator) Generate(plan *spec.ActionPlan, session *spec.Session) ([]spec.EditOperation, error) {
 	filesList := ""
 	for _, f := range plan.Files {
@@ -98,22 +107,27 @@ NEVER include explanations outside the edit tags.`
 	return nil, fmt.Errorf("code generation failed after 3 truncation retries")
 }
 
+// ComputeActionHash generates a deterministic hash for an action to detect
+// duplicate or looped actions.
 func ComputeActionHash(iteration int, description string, files []string, planHash string) string {
 	all := fmt.Sprintf("%d%s%v%s", iteration, description, files, planHash)
 	h := sha256.Sum256([]byte(all))
 	return fmt.Sprintf("%x", h)
 }
 
+// Executor orchestrates the full ACT pipeline: code generation, sandbox
+// verification, commit, and push.
 type Executor struct {
-	Git      *git.Repo
-	GitState *GitState
-	Sandbox  *sandbox.Sandbox
-	LLM      *llm.Client
-	CodeGen  *CodeGenerator
-	Applier  *edit.Applier
+	Git        *git.Repo
+	GitState   *GitState
+	Sandbox    *sandbox.Sandbox
+	LLM        *llm.Client
+	CodeGen    *CodeGenerator
+	Applier    *edit.Applier
 	AutoVerify spec.AutoVerifyConfig
 }
 
+// NewExecutor creates an Executor with all its subsystems.
 func NewExecutor(repo *git.Repo, llmClient *llm.Client, sandboxCfg spec.SandboxConfig, autoVerifyCfg spec.AutoVerifyConfig, workDir string, protectedPaths []string) *Executor {
 	safety := edit.NewSafety(protectedPaths)
 
@@ -127,6 +141,8 @@ func NewExecutor(repo *git.Repo, llmClient *llm.Client, sandboxCfg spec.SandboxC
 	}
 }
 
+// ExecuteAction runs the full pipeline: generate code, safety check, apply,
+// sandbox verify, commit, and push.
 func (e *Executor) ExecuteAction(action *spec.Action, session *spec.Session, plan *spec.ActionPlan) error {
 	action.Status = spec.ActionEditing
 	e.GitState.EnterPhase("act", action.BranchID)
@@ -146,8 +162,6 @@ func (e *Executor) ExecuteAction(action *spec.Action, session *spec.Session, pla
 		e.GitState.ExitPhase(false, "act", "")
 		return fmt.Errorf("apply: %w", err)
 	}
-
-	action.Status = spec.ActionEditing
 
 	if err := e.Sandbox.Verify(e.AutoVerify); err != nil {
 		e.GitState.ExitPhase(false, "act", "")
