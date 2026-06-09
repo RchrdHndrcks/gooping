@@ -1,0 +1,213 @@
+package spec
+
+import "time"
+
+// Session represents a single Gooping session with its goal and execution state.
+type Session struct {
+	ID           string        `json:"id"`
+	Goal         string        `json:"goal"`
+	Mode         Mode          `json:"mode"`
+	Status       SessionStatus `json:"status"`
+	Iteration    int           `json:"iteration"`
+	Autonomy     Autonomy      `json:"autonomy"`
+	BudgetUsed   float64       `json:"budget_used"`
+	ErrorState   string        `json:"error_state,omitempty"`
+	EvalYesCount int           `json:"eval_yes_count"`
+	StartedAt    time.Time     `json:"started_at"`
+	CrashedAt    *time.Time    `json:"crashed_at,omitempty"`
+	CompletedAt  *time.Time    `json:"completed_at,omitempty"`
+}
+
+// Branch represents a git branch created or managed by the agent.
+type Branch struct {
+	ID            string     `json:"id"`
+	SessionID     string     `json:"session_id"`
+	Name          string     `json:"name"`
+	BaseBranch    string     `json:"base_branch"`
+	BaseIsGooping bool       `json:"base_is_gooping"`
+	LastRebase    *time.Time `json:"last_rebase,omitempty"`
+	IsStale       bool       `json:"is_stale"`
+	IsActive      bool       `json:"is_active"`
+	DiffLines     int        `json:"diff_lines"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+// PR represents a GitHub pull request tracked by the agent.
+type PR struct {
+	Number      int       `json:"number"`
+	Repo        string    `json:"repo"`
+	SessionID   string    `json:"session_id"`
+	BranchID    string    `json:"branch_id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Status      PRStatus  `json:"status"`
+	CIStatus    CIStatus  `json:"ci_status,omitempty"`
+	Draft       bool      `json:"draft"`
+	Retries     int       `json:"retries"`
+	MaxRetries  int       `json:"max_retries"`
+	MergedAt    *time.Time `json:"merged_at,omitempty"`
+	ClosedAt    *time.Time `json:"closed_at,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// Action represents a single executable step within a session iteration.
+type Action struct {
+	ID          string       `json:"id"`
+	SessionID   string       `json:"session_id"`
+	Iteration   int          `json:"iteration"`
+	Hash        string       `json:"hash"`
+	Attempt     int          `json:"attempt"`
+	ActionType  string       `json:"action_type"`
+	Description string       `json:"description"`
+	Files       string       `json:"files"`
+	BranchID    string       `json:"branch_id,omitempty"`
+	Status      ActionStatus `json:"status"`
+	LLMCost     float64      `json:"llm_cost,omitempty"`
+	Outcome     string       `json:"outcome,omitempty"`
+	CreatedAt   time.Time    `json:"created_at"`
+}
+
+// Fix represents a CI failure diagnosis and its resolution status.
+type Fix struct {
+	ID        string     `json:"id"`
+	SessionID string     `json:"session_id"`
+	PRNumber  int        `json:"pr_number"`
+	PRRepo    string     `json:"pr_repo"`
+	Logs      string     `json:"logs"`
+	Diagnosis string     `json:"diagnosis"`
+	Summary   string     `json:"summary"`
+	Status    FixStatus  `json:"status"`
+	AppliedAt *time.Time `json:"applied_at,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+// Issue represents a GitHub issue tracked by the agent in bug mode.
+type Issue struct {
+	Number    int       `json:"number"`
+	Repo      string    `json:"repo"`
+	SessionID string    `json:"session_id"`
+	Title     string    `json:"title"`
+	BodyHash  string    `json:"body_hash"`
+	Severity  string    `json:"severity,omitempty"`
+	Status    string    `json:"status"`
+	FixPR     int       `json:"fix_pr,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// LLMCall represents a recorded LLM API call for budgeting and audit.
+type LLMCall struct {
+	ID               string    `json:"id"`
+	SessionID        string    `json:"session_id"`
+	Model            string    `json:"model"`
+	Phase            string    `json:"phase"`
+	Goroutine        string    `json:"goroutine"`
+	PromptTokens     int       `json:"prompt_tokens"`
+	CompletionTokens int       `json:"completion_tokens"`
+	Cost             float64   `json:"cost"`
+	Estimated        bool      `json:"estimated"`
+	DurationMs       int       `json:"duration_ms,omitempty"`
+	Success          bool      `json:"success"`
+	CreatedAt        time.Time `json:"created_at"`
+}
+
+// Learning represents a knowledge item extracted from CI failures or review
+// comments, used to inform future agent behavior.
+type Learning struct {
+	ID          string     `json:"id"`
+	SessionID   string     `json:"session_id"`
+	Category    string     `json:"category"`
+	Description string     `json:"description"`
+	BodyHash    string     `json:"body_hash"`
+	Keywords    string     `json:"keywords,omitempty"`
+	Context     string     `json:"context,omitempty"`
+	Applied     bool       `json:"applied"`
+	SourcePR    int        `json:"source_pr,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	AppliedAt   *time.Time `json:"applied_at,omitempty"`
+}
+
+// SpecDoc represents a feature specification document generated by the agent.
+type SpecDoc struct {
+	ID             string    `json:"id"`
+	SessionID      string    `json:"session_id"`
+	Name           string    `json:"name"`
+	Goal           string    `json:"goal"`
+	Context        string    `json:"context,omitempty"`
+	Design         string    `json:"design,omitempty"`
+	APIInterface   string    `json:"api_interface,omitempty"`
+	Implementation string    `json:"implementation,omitempty"`
+	Acceptance     string    `json:"acceptance,omitempty"`
+	Status         string    `json:"status"`
+	AutoApproved   bool      `json:"auto_approved"`
+	PRNumber       int       `json:"pr_number,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// RebaseQueueItem represents a pending rebase operation in the queue.
+type RebaseQueueItem struct {
+	ID        string       `json:"id"`
+	SessionID string       `json:"session_id"`
+	BranchID  string       `json:"branch_id"`
+	Reason    RebaseReason `json:"reason"`
+	Status    string       `json:"status"`
+	CreatedAt time.Time    `json:"created_at"`
+}
+
+// LoopDetection records repeated plan detection for loop mitigation.
+type LoopDetection struct {
+	ID          string    `json:"id"`
+	SessionID   string    `json:"session_id"`
+	PlanHash    string    `json:"plan_hash"`
+	PlanType    string    `json:"plan_type"`
+	Description string    `json:"description"`
+	Count       int       `json:"count"`
+	FirstSeen   time.Time `json:"first_seen"`
+	LastSeen    time.Time `json:"last_seen"`
+}
+
+// Fingerprint stores file metadata for detecting external changes.
+type Fingerprint struct {
+	Path      string    `json:"path"`
+	Hash      string    `json:"hash"`
+	Size      int64     `json:"size"`
+	ModTime   time.Time `json:"mod_time"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// NavigationMap is the output of the SNIFF phase, containing the codebase
+// structure, dependencies, and detected external changes.
+type NavigationMap struct {
+	ExternalChanges bool
+	Packages        []string
+	Files           []string
+	Dependencies    map[string][]string
+	Opportunities   []Opportunity
+	Branches        []Branch
+	OpenPRs         []PR
+}
+
+// Opportunity represents a detected improvement opportunity in the codebase.
+type Opportunity struct {
+	Type        string
+	Description string
+	Files       []string
+	Priority    int
+}
+
+// ActionPlan represents the output of the THINK phase, containing the action
+// to execute and its supporting context.
+type ActionPlan struct {
+	Action      *Action
+	Description string
+	Files       []string
+	Strategy    string
+}
+
+// EditOperation represents a single file modification parsed from LLM output.
+type EditOperation struct {
+	Path    string
+	Search  string
+	Replace string
+	Mode    string
+}
