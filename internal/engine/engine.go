@@ -168,7 +168,9 @@ func (e *Engine) Run(ctx context.Context) error {
 
 		plan := e.Agent.Planner.Think(navMap, session)
 		if plan == nil {
-			time.Sleep(backoff)
+			if !sleepWithContext(ctx, backoff) {
+				return ctx.Err()
+			}
 			backoff = time.Duration(float64(backoff) * 1.5)
 			if backoff > maxInterval {
 				backoff = maxInterval
@@ -180,7 +182,9 @@ func (e *Engine) Run(ctx context.Context) error {
 		session.Iteration++
 		e.DB.UpdateSession(session)
 
-		time.Sleep(minInterval)
+		if !sleepWithContext(ctx, minInterval) {
+			return ctx.Err()
+		}
 	}
 }
 
@@ -211,6 +215,17 @@ func (e *Engine) Status() string {
 // Close shuts down the engine and its database connection.
 func (e *Engine) Close() error {
 	return e.DB.Close()
+}
+
+// sleepWithContext sleeps for the given duration or until the context is
+// cancelled, returning false if the context was cancelled.
+func sleepWithContext(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
 }
 
 func parseDuration(s string, defaultDur time.Duration) time.Duration {

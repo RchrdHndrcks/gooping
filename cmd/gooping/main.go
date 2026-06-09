@@ -24,6 +24,11 @@ func main() {
 	log.SetPrefix("[gooping] ")
 
 	cfg, err := config.Load(*cfgPath)
+	if err != nil && *cfgPath == "gooping.yaml" {
+		if _, statErr := os.Stat("gooping.yml"); statErr == nil {
+			cfg, err = config.Load("gooping.yml")
+		}
+	}
 	if err != nil {
 		log.Printf("Warning: could not load config: %v. Using defaults.", err)
 		cfg = config.DefaultConfig()
@@ -56,9 +61,17 @@ func main() {
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	go func() {
-		<-sigCh
-		log.Println("Received shutdown signal. Cleaning up...")
-		cancel()
+		sigCount := 0
+		for range sigCh {
+			sigCount++
+			if sigCount == 1 {
+				log.Println("Received shutdown signal. Cleaning up...")
+				cancel()
+			} else {
+				log.Println("Forced shutdown.")
+				os.Exit(1)
+			}
+		}
 	}()
 
 	if err := eng.Run(ctx); err != nil && err != context.Canceled {
